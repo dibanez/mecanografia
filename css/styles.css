@@ -259,6 +259,7 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   overflow-wrap: break-word;
 }
 .typing__hint { margin-top: 1rem; font-size: 0.82rem; color: var(--text-muted); }
+.typing:not(.is-focused) .typing__hint { color: var(--accent); }
 
 .word { white-space: nowrap; }
 .ch { position: relative; border-radius: 3px; transition: color 0.06s linear; color: var(--text-muted); }

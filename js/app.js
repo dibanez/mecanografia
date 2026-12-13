@@ -758,11 +758,19 @@ function ensureInput() {
     checkLayout(event);
   });
 
-  input.addEventListener('focus', () => $('#typing').classList.add('is-focused'));
-  input.addEventListener('blur', () => $('#typing').classList.remove('is-focused'));
+  input.addEventListener('focus', () => updateTypingHint(true));
+  input.addEventListener('blur', () => updateTypingHint(false));
 
   app.input = input;
   return input;
+}
+
+/** Controls that own their own keyboard actions (Space, Enter, arrows…). */
+const INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [contenteditable]';
+
+function updateTypingHint(focused) {
+  $('#typing').classList.toggle('is-focused', focused);
+  $('#typing-hint').textContent = t(focused ? 'practice.hint' : 'practice.hintUnfocused');
 }
 
 /**
@@ -782,6 +790,48 @@ function focusTyping() {
   app.input.focus({ preventScroll: true });
   const end = app.input.value.length;
   app.input.setSelectionRange(end, end);
+}
+
+/**
+ * Lets the visitor resume a lesson just by typing after clicking outside the
+ * practice box, without hijacking dialogs, shortcuts or focused controls.
+ */
+function handlePracticeKeydown(event) {
+  if (!app.lesson || !app.input || $('#view-practice').hidden) return;
+  if (document.activeElement === app.input) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (document.activeElement?.closest(INTERACTIVE_SELECTOR)) return;
+
+  const altGr = event.getModifierState?.('AltGraph');
+  if ((event.ctrlKey && !altGr) || event.metaKey || (event.altKey && !altGr && !app.form?.apple)) {
+    return;
+  }
+
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    restartLesson();
+    return;
+  }
+  if (event.key === 'Backspace') {
+    event.preventDefault();
+    focusTyping();
+    if (app.engine?.backspace()) renderChars();
+    return;
+  }
+  if (event.key === 'Dead') {
+    focusTyping();
+    app.deadPending = true;
+    app.view.flash(event.code, true);
+    refreshHighlight();
+    return;
+  }
+  if (event.key.length === 1) {
+    // Focusing synchronously inside keydown routes this very first character
+    // into the hidden textarea (and keeps Space from scrolling the page).
+    focusTyping();
+    app.view.flash(event.code, true);
+    checkLayout(event);
+  }
 }
 
 function startLesson(lesson, customText = null) {
@@ -808,6 +858,7 @@ function startLesson(lesson, customText = null) {
   ensureInput();
   app.input.value = '';
   focusTyping();
+  updateTypingHint(document.activeElement === app.input);
 
   clearInterval(app.tickId);
   app.tickId = setInterval(updateMetrics, 200);
@@ -1174,6 +1225,7 @@ function init() {
   $('#typing').addEventListener('click', focusTyping);
   // Tabbing onto the practice box itself must hand focus to the hidden input.
   $('#typing').addEventListener('focus', focusTyping);
+  document.addEventListener('keydown', handlePracticeKeydown);
 
   $('#result-repeat').addEventListener('click', () => {
     $('#result-dialog').close();

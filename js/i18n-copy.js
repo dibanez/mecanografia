@@ -213,6 +213,7 @@ export const COPY = {
     'practice.restart': 'Reiniciar',
     'practice.next': 'Siguiente lección →',
     'practice.hint': 'Empieza a escribir para arrancar el cronómetro',
+    'practice.hintUnfocused': 'Sin foco: haz clic aquí o pulsa cualquier tecla para escribir',
     'practice.layoutMismatch':
       'Has pulsado la tecla que en <b>{name}</b> escribe <code>{drawn}</code>, pero tu sistema ha ' +
       'escrito <code>{typed}</code>. El teclado que tienes puesto no es el que hay dibujado, así que ' +
@@ -515,6 +516,7 @@ export const COPY = {
     'practice.restart': 'Restart',
     'practice.next': 'Next lesson →',
     'practice.hint': 'Start typing to run the clock',
+    'practice.hintUnfocused': 'Not focused: click here or press any key to type',
     'practice.layoutMismatch':
       'You pressed the key that types <code>{drawn}</code> on <b>{name}</b>, but your system typed ' +
       '<code>{typed}</code>. The keyboard you are set to is not the one drawn here, so the keys are ' +
