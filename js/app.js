@@ -768,9 +768,14 @@ function ensureInput() {
 /** Controls that own their own keyboard actions (Space, Enter, arrows…). */
 const INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [contenteditable]';
 
-function updateTypingHint(focused) {
+function updateTypingHint(focused = document.activeElement === app.input) {
+  const running = Boolean(app.engine && app.engine.startedAt !== null);
   $('#typing').classList.toggle('is-focused', focused);
-  $('#typing-hint').textContent = t(focused ? 'practice.hint' : 'practice.hintUnfocused');
+  const hint = $('#typing-hint');
+  hint.textContent = t(focused ? 'practice.hint' : 'practice.hintUnfocused');
+  // Keep the line's height reserved so the keyboard below does not jump when
+  // the clock starts or when focus comes and goes.
+  hint.classList.toggle('is-hidden', focused && running);
 }
 
 /**
@@ -850,7 +855,6 @@ function startLesson(lesson, customText = null) {
     ? t('practice.subtitle', { subtitle, wpm: lesson.target })
     : t('practice.subtitleAlone', { wpm: lesson.target });
   $('#next-button').hidden = !nextLessonAfter(lesson.id);
-  $('#typing-hint').textContent = t('practice.hint');
 
   showView('practice');
   renderChars();
@@ -858,7 +862,7 @@ function startLesson(lesson, customText = null) {
   ensureInput();
   app.input.value = '';
   focusTyping();
-  updateTypingHint(document.activeElement === app.input);
+  updateTypingHint();
 
   clearInterval(app.tickId);
   app.tickId = setInterval(updateMetrics, 200);
@@ -946,8 +950,10 @@ function refreshHighlight() {
 
 function handleChar(char) {
   if (!app.engine || app.engine.finished) return;
+  const wasRunning = app.engine.startedAt !== null;
   const result = app.engine.type(char);
   app.deadPending = false;
+  if (!wasRunning) updateTypingHint();
 
   if (result === 'wrong') {
     const typing = $('#typing');
