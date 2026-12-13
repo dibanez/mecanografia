@@ -432,7 +432,7 @@ function initWelcome() {
       keyboard_form: app.form.id,
       language: getLanguage(),
     });
-    app.input?.focus();
+    focusTyping();
   });
 }
 
@@ -758,11 +758,85 @@ function ensureInput() {
     checkLayout(event);
   });
 
-  input.addEventListener('focus', () => $('#typing').classList.add('is-focused'));
-  input.addEventListener('blur', () => $('#typing').classList.remove('is-focused'));
+  input.addEventListener('focus', () => updateTypingHint(true));
+  input.addEventListener('blur', () => updateTypingHint(false));
 
   app.input = input;
   return input;
+}
+
+/** Controls that own their own keyboard actions (Space, Enter, arrows…). */
+const INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [contenteditable]';
+
+function updateTypingHint(focused = document.activeElement === app.input) {
+  const running = Boolean(app.engine && app.engine.startedAt !== null);
+  $('#typing').classList.toggle('is-focused', focused);
+  const hint = $('#typing-hint');
+  hint.textContent = t(focused ? 'practice.hint' : 'practice.hintUnfocused');
+  // Keep the line's height reserved so the keyboard below does not jump when
+  // the clock starts or when focus comes and goes.
+  hint.classList.toggle('is-hidden', focused && running);
+}
+
+/**
+ * Places focus and the editing caret inside the hidden textarea while a lesson
+ * is active.
+ *
+ * Closing a modal dialog in Chromium can restore `document.activeElement` to
+ * the textarea without putting the editing selection back inside it, which
+ * turns a plain `.focus()` into a no-op while keystrokes stop firing `input`.
+ * Cycling focus when the textarea already appears active resets the caret so
+ * typing always works.
+ */
+function focusTyping() {
+  if (!app.input || !app.lesson || $('#view-practice').hidden) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (document.activeElement === app.input) app.input.blur();
+  app.input.focus({ preventScroll: true });
+  const end = app.input.value.length;
+  app.input.setSelectionRange(end, end);
+}
+
+/**
+ * Lets the visitor resume a lesson just by typing after clicking outside the
+ * practice box, without hijacking dialogs, shortcuts or focused controls.
+ */
+function handlePracticeKeydown(event) {
+  if (!app.lesson || !app.input || $('#view-practice').hidden) return;
+  if (document.activeElement === app.input) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (document.activeElement?.closest(INTERACTIVE_SELECTOR)) return;
+
+  const altGr = event.getModifierState?.('AltGraph');
+  if ((event.ctrlKey && !altGr) || event.metaKey || (event.altKey && !altGr && !app.form?.apple)) {
+    return;
+  }
+
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    restartLesson();
+    return;
+  }
+  if (event.key === 'Backspace') {
+    event.preventDefault();
+    focusTyping();
+    if (app.engine?.backspace()) renderChars();
+    return;
+  }
+  if (event.key === 'Dead') {
+    focusTyping();
+    app.deadPending = true;
+    app.view.flash(event.code, true);
+    refreshHighlight();
+    return;
+  }
+  if (event.key.length === 1) {
+    // Focusing synchronously inside keydown routes this very first character
+    // into the hidden textarea (and keeps Space from scrolling the page).
+    focusTyping();
+    app.view.flash(event.code, true);
+    checkLayout(event);
+  }
 }
 
 function startLesson(lesson, customText = null) {
@@ -781,14 +855,14 @@ function startLesson(lesson, customText = null) {
     ? t('practice.subtitle', { subtitle, wpm: lesson.target })
     : t('practice.subtitleAlone', { wpm: lesson.target });
   $('#next-button').hidden = !nextLessonAfter(lesson.id);
-  $('#typing-hint').textContent = t('practice.hint');
 
   showView('practice');
   renderChars();
   updateMetrics();
   ensureInput();
   app.input.value = '';
-  app.input.focus();
+  focusTyping();
+  updateTypingHint();
 
   clearInterval(app.tickId);
   app.tickId = setInterval(updateMetrics, 200);
@@ -876,8 +950,10 @@ function refreshHighlight() {
 
 function handleChar(char) {
   if (!app.engine || app.engine.finished) return;
+  const wasRunning = app.engine.startedAt !== null;
   const result = app.engine.type(char);
   app.deadPending = false;
+  if (!wasRunning) updateTypingHint();
 
   if (result === 'wrong') {
     const typing = $('#typing');
@@ -1091,7 +1167,7 @@ function initSettings() {
   $('#settings-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     stopDetecting('settings');
-    app.input?.focus();
+    focusTyping();
   });
 
   $('#setting-language').addEventListener('change', (event) => applyLanguage(event.target.value));
@@ -1135,8 +1211,11 @@ function init() {
   $('#setting-layer-note').hidden = !app.keyboard.layerCodes.length || !app.form.layered;
   updateAppleNote();
 
-  $('#theme-toggle').addEventListener('click', () => {
+  $('#theme-toggle').addEventListener('click', (event) => {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    // A pointer click while practising should not leave focus on the button,
+    // where the next Space press would toggle the theme back.
+    if (event.detail) focusTyping();
   });
 
   $('#continue-button').addEventListener('click', () => {
@@ -1149,7 +1228,10 @@ function init() {
     if (next) location.hash = `${t('route.practice')}/${next.id}`;
   });
 
-  $('#typing').addEventListener('click', () => app.input?.focus());
+  $('#typing').addEventListener('click', focusTyping);
+  // Tabbing onto the practice box itself must hand focus to the hidden input.
+  $('#typing').addEventListener('focus', focusTyping);
+  document.addEventListener('keydown', handlePracticeKeydown);
 
   $('#result-repeat').addEventListener('click', () => {
     $('#result-dialog').close();
@@ -1160,7 +1242,7 @@ function init() {
     const next = nextLessonAfter(app.lesson.id);
     if (next) location.hash = `${t('route.practice')}/${next.id}`;
   });
-  $('#result-dialog').addEventListener('close', () => app.input?.focus());
+  $('#result-dialog').addEventListener('close', focusTyping);
 
   $('#free-sample').addEventListener('click', () => {
     // The sample belongs to the course, which is what the keyboard can type.
@@ -1188,6 +1270,7 @@ function init() {
   });
 
   initShare();
+  $('#share-dialog').addEventListener('close', focusTyping);
   $('#share-project').addEventListener('click', () => {
     openShare({ title: t('share.project'), text: t('share.text.project') });
   });
@@ -1206,6 +1289,10 @@ function init() {
 
   window.addEventListener('hashchange', route);
   route();
+
+  document.addEventListener('consent:answered', () => {
+    if (app.lesson) focusTyping();
+  });
 
   // A first visit meets the tour, over whichever view the address asked for —
   // but only once the cookie notice has been answered, because a modal over it
